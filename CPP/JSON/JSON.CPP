@@ -28,6 +28,7 @@ int main()
 	if (!found)
 	{
 		std::cerr << "No json file found in current directory." << std::endl;
+		while (true) std::cin>>target_path;
 		return 1;
 	}
 	
@@ -35,6 +36,7 @@ int main()
 	if (!file.is_open())
 	{
 		std::cerr << "Failed to open " << target_path << std::endl;
+		while (true) std::cin>>target_path;
 		return 1;
 	}
 	
@@ -48,9 +50,10 @@ int main()
 	catch (const json::parse_error& e)
 	{
 		std::cerr << "Parse error: " << e.what() << std::endl;
+		while (true) std::cin>>target_path;
 		return 1;
 	}
-	while(true) std::cin>>target_path;
+	while (true) std::cin>>target_path;
 	return 0;
 }
 
