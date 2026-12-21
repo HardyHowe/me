@@ -82,11 +82,11 @@ void write_tree(std::ofstream& out,
 		
 		bool isDir = fs::is_directory(p);
 		
-		// 缩进：depth层，每一层一个 '-'
-		std::string indent(depth, '-');
+		// 缩进：depth层，每一层一个 ' '
+		std::string indent(depth, ' ');
 		if (isDir)
 		{
-			out << indent << "/" << fname << '\n';
+			out << indent << fname << "/\n";
 			write_tree(out, p, depth + 1, exclude_names);
 		}
 		else
@@ -118,8 +118,8 @@ int main()
 		}
 		
 		// 根目录第一行，对应样例第一行 /Code
-		out << "/" << rootDir.filename().string() << '\n';
-		write_tree(out, rootDir, 1, exclude);
+		out << rootDir.filename().string() << "/\n";
+		write_tree(out, rootDir, 0, exclude);
 		
 		out.close();
 		std::cout << "Done! Tree saved to: " << outPath << std::endl;
