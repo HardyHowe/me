@@ -5,6 +5,7 @@
 #include <vector>
 #include <set>
 #include <cstdlib>
+#include <algorithm>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -24,12 +25,12 @@ fs::path get_executable_path()
 	}
 	return fs::path(buf);
 #else
-	// Linux 可替换为 /proc/self/exe
+	// Linux /proc/self/exe
 	return fs::read_symlink("/proc/self/exe");
 #endif
 }
 
-// 生成不冲突的输出文件名：tree_of_this_directory.txt，存在则 tree_of_this_directory_1.txt, _2 ...
+// 生成不冲突的输出文件名：在base_dir下生成
 fs::path get_unique_output_path(const fs::path& base_dir)
 {
 	const std::string base_name = "tree_of_this_directory.txt";
@@ -43,7 +44,6 @@ fs::path get_unique_output_path(const fs::path& base_dir)
 	int n = 1;
 	while (true)
 	{
-		// 拆分名称与扩展名
 		fs::path p = base_dir / ("tree_of_this_directory_" + std::to_string(n) + ".txt");
 		if (!fs::exists(p))
 		{
@@ -53,24 +53,25 @@ fs::path get_unique_output_path(const fs::path& base_dir)
 	}
 }
 
-// 递归打印目录树，写入流
+// 递归打印目录树写入流
 void write_tree(std::ofstream& out,
 				const fs::path& current,
 				int depth,
 				const std::set<std::string>& exclude_names)
 {
-	// 排序，目录优先，名称字典序，保证输出稳定
 	std::vector<fs::path> entries;
 	for (const auto& entry : fs::directory_iterator(current))
 	{
 		entries.push_back(entry.path());
 	}
+	
+	// 排序：目录优先，然后字典序
 	std::sort(entries.begin(), entries.end(), [](const fs::path& a, const fs::path& b)
 			  {
 		bool aIsDir = fs::is_directory(a);
 		bool bIsDir = fs::is_directory(b);
 		if (aIsDir != bIsDir)
-			return aIsDir > bIsDir; // 目录排在前面
+			return aIsDir > bIsDir;
 		return a.filename().string() < b.filename().string();
 	});
 	
@@ -81,8 +82,6 @@ void write_tree(std::ofstream& out,
 			continue;
 		
 		bool isDir = fs::is_directory(p);
-		
-		// 缩进：depth层，每一层一个 ' '
 		std::string indent(depth, ' ');
 		if (isDir)
 		{
@@ -96,37 +95,90 @@ void write_tree(std::ofstream& out,
 	}
 }
 
+// ========== 新增：循环获取合法目标目录 ==========
+fs::path input_target_path(const fs::path& exe_parent)
+{
+	std::string line;
+	while (true)
+	{
+		std::cout << "Target Path, Empty to Default: \n";
+		std::getline(std::cin, line);
+		
+		// 空输入：返回exe所在目录
+		if (line.empty())
+		{
+			std::cout << "Default Directory: " << exe_parent << "\n";
+			return exe_parent;
+		}
+		
+		fs::path input_path(line);
+		// 规范化路径（处理 . .. / \ 等）
+		std::error_code ec;
+		auto abs_path = fs::absolute(input_path, ec);
+		if (ec)
+		{
+			std::cerr << "Parse Error: " << ec.message() << "\nType Again: \n";
+			continue;
+		}
+		
+		if (!fs::exists(abs_path, ec))
+		{
+			std::cerr << "Error: Directory Didnot Exist! \nType Again: \n";
+			continue;
+		}
+		if (!fs::is_directory(abs_path, ec))
+		{
+			std::cerr << "Error: Not A Directory! \nType Again: \n";
+			continue;
+		}
+		if (ec)
+		{
+			std::cerr << "Cannot Open Directory: " << ec.message() << "\nType Again: \n";
+			continue;
+		}
+		
+		std::cout << "Target Path: " << abs_path << "\n";
+		return abs_path;
+	}
+}
+
 int main()
 {
 	try
 	{
 		fs::path exePath = get_executable_path();
-		fs::path rootDir = exePath.parent_path(); // 程序所在目录
+		fs::path exeParent = exePath.parent_path();
 		
-		// 需要排除的文件名集合
+		// 让用户输入rootDir
+		fs::path rootDir = input_target_path(exeParent);
+		
 		std::set<std::string> exclude;
-		exclude.insert(exePath.filename().string()); // 程序本身
-		// 注意：输出文件名是动态生成，所以在生成完输出文件名之后，把它的文件名加入排除集合
+		// 可执行文件本身，只有exe在rootDir里面才需要排除，否则不用
+		if (exePath.parent_path() == rootDir)
+		{
+			exclude.insert(exePath.filename().string());
+		}
+		
+		// 输出文件放在【目标rootDir】下（跟着目标目录走，而不是固定exe目录）
 		fs::path outPath = get_unique_output_path(rootDir);
 		exclude.insert(outPath.filename().string());
 		
 		std::ofstream out(outPath);
 		if (!out.is_open())
 		{
-			std::cerr << "Cannot open output file: " << outPath << std::endl;
+			std::cerr << "Cannot Open File: " << outPath << std::endl;
 			return EXIT_FAILURE;
 		}
 		
-		// 根目录第一行，对应样例第一行 /Code
 		out << rootDir.filename().string() << "/\n";
 		write_tree(out, rootDir, 0, exclude);
 		
 		out.close();
-		std::cout << "Done! Tree saved to: " << outPath << std::endl;
+		std::cout << "\nOK: " << outPath << std::endl;
 	}
 	catch (const fs::filesystem_error& e)
 	{
-		std::cerr << "Filesystem error: " << e.what() << std::endl;
+		std::cerr << "Filesystem Error: " << e.what() << std::endl;
 		return EXIT_FAILURE;
 	}
 	catch (const std::exception& e)
